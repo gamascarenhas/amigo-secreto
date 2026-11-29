@@ -145,6 +145,18 @@ async function pessoasParaSorteio() {
   return lista;
 }
 
+async function resumoSorteio() {
+  const [lista, ids, vistos, desde] = await Promise.all([pessoas(), redis('HKEYS', 'sorteio'), redis('SMEMBERS', 'vistos'), redis('GET', 'vistosDesde')]);
+  const viu = new Set(vistos || []);
+  const noSorteio = lista.filter((x) => (ids || []).includes(x.id));
+  return {
+    sorteados: (ids || []).length,
+    viram: noSorteio.filter((x) => viu.has(x.id)).length,
+    faltam: noSorteio.filter((x) => !viu.has(x.id)).map((x) => x.nome).sort((x, y) => x.localeCompare(y, 'pt-BR')),
+    vistosDesde: desde && desde !== '0' ? Number(desde) : null,
+  };
+}
+
 async function gravarSorteio(ids) {
   const tmp = `sorteio:${randomUUID()}`;
   const pares = Object.entries(sortear(ids)).map(([quem, tirou]) => [quem, cifrar(quem, tirou)]);
@@ -168,6 +180,17 @@ const acoes = {
     if (p && !p.pinHash) throw new HttpErr(409, 'Seu PIN foi resetado. Crie um novo.');
     await conferePin(pinConfere(p, b.pin));
     return { pessoa: semPin(p), amigo: amigoDe(p, lista, cifrado) };
+  },
+
+  async vi({ b, conferePin }) {
+    const [lista, cifrado] = await Promise.all([pessoas(), redis('HGET', 'sorteio', String(b.id))]);
+    const p = lista.find((x) => x.id === b.id);
+    await conferePin(pinConfere(p, b.pin));
+    if (cifrado) {
+      await redis('SADD', 'vistos', p.id);
+      await redis('SET', 'vistosDesde', String(Date.now()), 'NX');
+    }
+    return { ok: true };
   },
 
   async novoPin({ b, familyPin }) {
@@ -215,15 +238,17 @@ const acoes = {
       }));
     } else if (b.op === 'sortear') {
       await gravarSorteio((await pessoasParaSorteio()).map((x) => x.id));
+      await redis('DEL', 'vistos');
+      await redis('SET', 'vistosDesde', '0');
     } else if (b.op === 'teste') {
       const lista = await pessoasParaSorteio();
       const nome = Object.fromEntries(lista.map((x) => [x.id, x.nome]));
       const teste = Object.entries(sortear(lista.map((x) => x.id)))
         .map(([de, para]) => ({ de: nome[de], para: nome[para] }))
         .sort((x, y) => x.de.localeCompare(y.de, 'pt-BR'));
-      return { ok: true, teste, sorteados: await redis('HLEN', 'sorteio') };
+      return { ok: true, teste, ...(await resumoSorteio()) };
     } else if (b.op === 'desfazer') {
-      await redis('DEL', 'sorteio');
+      await redis('DEL', 'sorteio', 'vistos', 'vistosDesde');
     } else if (b.op === 'resetar') {
       const p = (await pessoas()).find((x) => x.id === b.id);
       if (!p) throw new HttpErr(404, 'Pessoa não encontrada.');
@@ -231,11 +256,11 @@ const acoes = {
       await redis('HSET', 'pessoas', p.id, JSON.stringify({ ...semPin(p), sessao: (p.sessao || 0) + 1 }));
     } else if (b.op === 'apagar') {
       await redis('HDEL', 'pessoas', String(b.id));
-      await redis('DEL', 'sorteio');
+      await redis('DEL', 'sorteio', 'vistos', 'vistosDesde');
     } else if (b.op !== 'ver') {
       throw new HttpErr(400, 'Operação inválida.');
     }
-    return { ok: true, sorteados: await redis('HLEN', 'sorteio') };
+    return { ok: true, ...(await resumoSorteio()) };
   },
 };
 
@@ -249,7 +274,7 @@ export default async function handler(req, res) {
     const ip = String(req.headers['x-forwarded-for'] || 'local').split(',')[0].trim();
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const a = req.query.a;
-    const alvo = a === 'entrar' || a === 'salvar' ? 'pessoa:' + String(b.id).slice(0, 64) : a;
+    const alvo = a === 'entrar' || a === 'salvar' || a === 'vi' ? 'pessoa:' + String(b.id).slice(0, 64) : a;
     const ctx = { b, conferePin: conferidorDePin(`${ip}:${alvo}`), familyPin: FAMILY_PIN, adminPin: ADMIN_PIN };
 
     if (a === 'login') {

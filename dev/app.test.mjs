@@ -278,3 +278,41 @@ test('resetar PIN: dois pedidos ao mesmo tempo, só um cria', async () => {
   const vencedor = ['1357', '2468'][r.findIndex((x) => x.status === 200)];
   assert.equal((await call('entrar', { id: bia.id, pin: vencedor })).status, 200);
 });
+
+test('quem já viu o amigo: só com o PIN, organizador vê quem falta, sorteio novo zera', async () => {
+  const admin = async (op, extra) => (await call('admin', { adminPin: ADMIN_PIN, op, ...extra })).body;
+  const todos = (await call('lista')).body.pessoas;
+  const ana = todos.find((p) => p.nome === 'Ana');
+  await admin('sortear');
+  db.delete('vistosDesde');
+  const antes = new Map(db.get('sorteio'));
+
+  let r = await admin('ver');
+  assert.equal(r.viram, 0);
+  assert.equal(r.faltam.length, todos.length);
+  assert.equal(r.vistosDesde, null);
+
+  assert.equal((await call('vi', { id: ana.id, pin: '0000' })).status, 401, 'sem PIN não marca');
+  assert.equal((await call('vi', { id: ana.id, pin: PINS.Ana })).status, 200);
+  assert.equal((await call('vi', { id: ana.id, pin: PINS.Ana })).status, 200, 'ver de novo não conta duas vezes');
+  r = await admin('ver');
+  assert.equal(r.viram, 1);
+  assert.ok(!r.faltam.includes('Ana'));
+  assert.equal(r.faltam.length, todos.length - 1);
+  assert.ok(r.vistosDesde > 0, 'sorteio antigo mostra desde quando conta');
+  assert.deepEqual(new Map(db.get('sorteio')), antes, 'sorteio intacto');
+  assert.ok(!JSON.stringify(r).includes(ana.id), 'não expõe ids nem pares');
+
+  assert.equal((await admin('teste')).viram, 1, 'sorteio teste não zera');
+  await admin('sortear');
+  r = await admin('ver');
+  assert.equal(r.viram, 0, 'sorteio novo zera');
+  await call('vi', { id: ana.id, pin: PINS.Ana });
+  assert.equal((await admin('ver')).vistosDesde, null, 'sorteio novo conta desde o início');
+  await admin('desfazer');
+  r = await admin('ver');
+  assert.equal(r.sorteados, 0);
+  assert.equal(db.has('vistos'), false);
+  assert.equal((await call('vi', { id: ana.id, pin: PINS.Ana })).status, 200);
+  assert.equal(db.has('vistos'), false, 'sem sorteio não marca');
+});

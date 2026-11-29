@@ -7,11 +7,20 @@ export function mockRedis() {
 
   const comandos = {
     GET: (k) => db.get(k) ?? null,
-    SET: (k, v) => {
+    SET: (k, v, nx) => {
+      if (nx === 'NX' && db.has(k)) return null;
       db.set(k, v);
       return 'OK';
     },
-    DEL: (k) => (db.delete(k) ? 1 : 0),
+    DEL: (...ks) => ks.filter((k) => db.delete(k)).length,
+    SADD: (k, ...vs) => {
+      if (!db.has(k)) db.set(k, new Set());
+      const antes = db.get(k).size;
+      vs.forEach((v) => db.get(k).add(v));
+      return db.get(k).size - antes;
+    },
+    SMEMBERS: (k) => [...(db.get(k) || [])],
+    HKEYS: (k) => [...(db.get(k)?.keys() || [])],
     INCR: (k) => {
       db.set(k, String(Number(db.get(k) || 0) + 1));
       return Number(db.get(k));

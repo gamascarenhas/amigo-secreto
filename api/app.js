@@ -156,7 +156,7 @@ const acoes = {
   async lista() {
     const [lista, evento, nSorteio] = await Promise.all([pessoas(), redis('GET', 'evento'), redis('HLEN', 'sorteio')]);
     return {
-      pessoas: lista.map(semPin).sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR')),
+      pessoas: lista.map((p) => (p.pinHash ? semPin(p) : { ...p, resetado: true })).sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR')),
       evento: evento ? JSON.parse(evento) : null,
       sorteioFeito: nSorteio > 0,
     };
@@ -165,8 +165,21 @@ const acoes = {
   async entrar({ b, conferePin }) {
     const [lista, cifrado] = await Promise.all([pessoas(), redis('HGET', 'sorteio', String(b.id))]);
     const p = lista.find((x) => x.id === b.id);
+    if (p && !p.pinHash) throw new HttpErr(409, 'Seu PIN foi resetado. Crie um novo.');
     await conferePin(pinConfere(p, b.pin));
     return { pessoa: semPin(p), amigo: amigoDe(p, lista, cifrado) };
+  },
+
+  async novoPin({ b, familyPin }) {
+    const [lista, cifrado] = await Promise.all([pessoas(), redis('HGET', 'sorteio', String(b.id))]);
+    const p = lista.find((x) => x.id === b.id);
+    if (!p || p.pinHash) throw new HttpErr(409, 'Esse PIN não está resetado. Fale com o organizador.');
+    const pin = String(b.pin);
+    validarPinNovo(pin, familyPin);
+    if (await redis('DEL', 'reset:' + p.id) !== 1) throw new HttpErr(409, 'Esse PIN não está resetado. Fale com o organizador.');
+    const novo = { ...p, pinHash: pinHash(p.id, pin) };
+    await redis('HSET', 'pessoas', novo.id, JSON.stringify(novo));
+    return { pessoa: semPin(novo), amigo: amigoDe(novo, lista, cifrado) };
   },
 
   async salvar({ b, conferePin, familyPin }) {
@@ -211,6 +224,11 @@ const acoes = {
       return { ok: true, teste, sorteados: await redis('HLEN', 'sorteio') };
     } else if (b.op === 'desfazer') {
       await redis('DEL', 'sorteio');
+    } else if (b.op === 'resetar') {
+      const p = (await pessoas()).find((x) => x.id === b.id);
+      if (!p) throw new HttpErr(404, 'Pessoa não encontrada.');
+      await redis('SET', 'reset:' + p.id, '1');
+      await redis('HSET', 'pessoas', p.id, JSON.stringify(semPin(p)));
     } else if (b.op === 'apagar') {
       await redis('HDEL', 'pessoas', String(b.id));
       await redis('DEL', 'sorteio');

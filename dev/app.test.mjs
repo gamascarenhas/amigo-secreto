@@ -233,3 +233,45 @@ test('sapato com dois números fica salvo por pessoa', async () => {
   assert.equal(p.sapatoDuplo, true);
   assert.equal((await call('salvar', { id: ana.id, pin: PINS.Ana, nome: 'Ana', sapato: '40' })).body.pessoa.sapatoDuplo, false);
 });
+
+test('resetar PIN: mantém dados e sorteio, só a pessoa cria um novo, uma única vez', async () => {
+  const bia = (await call('lista')).body.pessoas.find((p) => p.nome === 'Bia');
+  await call('admin', { adminPin: ADMIN_PIN, op: 'sortear' });
+  const antes = new Map(db.get('sorteio'));
+  const amigoAntes = (await call('entrar', { id: bia.id, pin: PINS.Bia })).body.amigo;
+  const pessoasAntes = (await call('lista')).body.pessoas;
+
+  assert.equal((await call('admin', { adminPin: '1111', op: 'resetar', id: bia.id })).status, 401);
+  assert.equal((await call('novoPin', { id: bia.id, pin: '4827' })).status, 409, 'sem reset não cria PIN');
+  assert.equal((await call('admin', { adminPin: ADMIN_PIN, op: 'resetar', id: 'nao-existe' })).status, 404);
+  assert.equal((await call('admin', { adminPin: ADMIN_PIN, op: 'resetar', id: bia.id })).body.sorteados, 5);
+
+  assert.deepEqual(new Map(db.get('sorteio')), antes, 'sorteio intacto');
+  const depois = (await call('lista')).body.pessoas;
+  assert.deepEqual(depois.filter((p) => p.resetado).map((p) => p.id), [bia.id], 'só a Bia aparece como resetada');
+  assert.deepEqual(depois.map(({ resetado, ...p }) => p), pessoasAntes, 'dados intactos');
+  assert.ok(depois.every((p) => !('pinHash' in p)));
+  assert.equal((await call('entrar', { id: bia.id, pin: PINS.Bia })).status, 409, 'PIN antigo para de valer');
+  assert.equal((await call('salvar', { id: bia.id, pin: PINS.Bia, nome: 'Bia', sapato: '36' })).status, 401);
+  assert.equal((await call('novoPin', { id: bia.id, pin: '7777' })).status, 400, 'regras do PIN valem');
+  assert.equal((await call('novoPin', { id: bia.id, pin: FAMILY_PIN })).status, 400);
+
+  const r = await call('novoPin', { id: bia.id, pin: '4827' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.amigo, amigoAntes, 'continua com o mesmo amigo');
+  assert.equal((await call('novoPin', { id: bia.id, pin: '1357' })).status, 409, 'ninguém troca de novo');
+  assert.ok(!(await call('lista')).body.pessoas.some((p) => p.resetado), 'depois de criar, some o aviso');
+  assert.equal((await call('entrar', { id: bia.id, pin: '4827' })).body.amigo, amigoAntes);
+  assert.equal((await call('entrar', { id: bia.id, pin: PINS.Bia })).status, 401);
+  assert.deepEqual(new Map(db.get('sorteio')), antes);
+  PINS.Bia = '4827';
+});
+
+test('resetar PIN: dois pedidos ao mesmo tempo, só um cria', async () => {
+  const bia = (await call('lista')).body.pessoas.find((p) => p.nome === 'Bia');
+  await call('admin', { adminPin: ADMIN_PIN, op: 'resetar', id: bia.id });
+  const r = await Promise.all(['1357', '2468'].map((pin) => call('novoPin', { id: bia.id, pin })));
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]);
+  const vencedor = ['1357', '2468'][r.findIndex((x) => x.status === 200)];
+  assert.equal((await call('entrar', { id: bia.id, pin: vencedor })).status, 200);
+});

@@ -30,6 +30,6 @@ Copie `.env.example` para `.env` e preencha:
   `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 
 ```bash
-npm run dev   # http://localhost:3004 (dados somem ao fechar)
+npm run dev   # http://localhost:3004 (dados somem ao fechar; .env.dados.json, se existir, é carregado ao abrir)
 npm test
 ```

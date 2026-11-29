@@ -15,6 +15,33 @@ process.env.UPSTASH_REDIS_REST_URL = 'http://mock';
 process.env.UPSTASH_REDIS_REST_TOKEN = 'mock';
 mockRedis();
 
+const chamar = (a, body, token = '') => new Promise((ok) => {
+  const res = { status: () => res, json: ok };
+  handler({ query: { a }, body, headers: { 'x-familia': token, 'x-forwarded-for': 'seed' } }, res);
+});
+
+async function semear() {
+  let dados;
+  try {
+    dados = JSON.parse(await readFile(new URL('../.env.dados.json', import.meta.url), 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    throw e;
+  }
+  const { token } = await chamar('login', { pin: process.env.FAMILY_PIN });
+  const admin = (op, extra) => chamar('admin', { adminPin: process.env.ADMIN_PIN, op, ...extra }, token);
+  for (const p of dados.pessoas || []) {
+    const r = await chamar('salvar', p, token);
+    if (r.erro) console.error(`.env.dados.json, ${p.nome}: ${r.erro}`);
+    else if (p.resetado) await admin('resetar', { id: r.pessoa.id });
+  }
+  if (dados.evento) await admin('evento', dados.evento);
+  if (dados.sorteio) await admin('sortear');
+  console.log(`Dados de teste carregados: ${(dados.pessoas || []).length} pessoas${dados.sorteio ? ', com sorteio' : ''}.`);
+}
+
+await semear();
+
 async function lerCorpo(req) {
   let raw = '';
   for await (const parte of req) raw += parte;

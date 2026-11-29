@@ -226,7 +226,7 @@
     <div id="quemEntrar" hidden>
       <label for="perfilSel">Seu nome</label>
       <select id="perfilSel" required></select>
-      <label for="pessoaPin">Seu PIN</label>
+      <label for="pessoaPin" id="pessoaPinRot">Seu PIN</label>
       <input class="pin" id="pessoaPin" inputmode="numeric" maxlength="4" pattern="\d{4}" autocomplete="off" required>
       <div class="botoes colado">
         <button class="pilula">Entrar <span aria-hidden="true">→</span></button>
@@ -311,7 +311,7 @@
 </dialog>
 
 <dialog id="dlgConfirma">
-  <h2>Guarde seu PIN 🔐</h2>
+  <h2 id="confirmaTitulo">Guarde seu PIN 🔐</h2>
   <p>Sem ele, não dá para editar nem ver quem você tirou.</p>
   <div class="pin-box pin-mostra" id="pinMostra"></div>
   <p class="muted peq">Esqueceu? Fale com o organizador.</p>
@@ -357,11 +357,22 @@
     </div>
     <p class="erro msg" id="sorteioMsg" aria-live="polite"></p>
     <hr>
-    <h3>Tirar da lista</h3>
-    <p class="muted peq">Nome repetido ou PIN esquecido.</p>
+    <h3>Participantes</h3>
+    <p class="muted peq">Esqueceu o PIN? Resete e a pessoa cria outro ao entrar. Nome repetido? Remova.</p>
     <select id="apagarSel" aria-label="Participante"></select>
-    <div class="botoes"><button type="button" class="sec" id="btnApagar">Remover</button></div>
+    <div class="botoes">
+      <button type="button" class="sec" id="btnResetar">Resetar PIN</button>
+      <button type="button" class="sec" id="btnApagar">Remover</button>
+    </div>
     <p class="erro msg" id="apagarMsg" aria-live="polite"></p>
+  </div>
+  <div id="perguntaPainel" hidden>
+    <h2 id="perguntaTitulo"></h2>
+    <p id="perguntaTexto"></p>
+    <div class="botoes">
+      <button type="button" id="btnPerguntaSim"></button>
+      <button type="button" class="sec" id="btnPerguntaNao">Cancelar</button>
+    </div>
   </div>
   <div id="testePainel" hidden>
     <h2>Sorteio teste 🧪</h2>
@@ -407,6 +418,8 @@ let pendente = null;
 let adminPin = null;
 let amigoAtual = null;
 let pinTocado = false;
+let criandoPin = false;
+let pinPendente = null;
 let dicaTocada = false;
 let ceuPendente = 0;
 let amigoPromessa = Promise.resolve(null);
@@ -420,7 +433,7 @@ async function api(a, body = {}) {
   }).catch(() => { throw new Error('O site não respondeu. Tente de novo.'); });
   const j = await r.json().catch(() => ({ erro: 'Sem conexão. Tente de novo.' }));
   if (r.status === 403) { mostrarLock(); throw new Error(j.erro); }
-  if (!r.ok) throw new Error(j.erro || 'Algo deu errado. Tente de novo.');
+  if (!r.ok) throw Object.assign(new Error(j.erro || 'Algo deu errado. Tente de novo.'), { status: r.status });
   return j;
 }
 
@@ -538,6 +551,7 @@ function mostrarQuem() {
   $('pessoaPin').value = '';
   $('pessoaPin').dispatchEvent(new Event('input'));
   $('pinErro').textContent = '';
+  modoCriarPin(false);
   $('quemEscolha').hidden = false;
   $('quemEntrar').hidden = true;
   $('btnJaEstou').hidden = !dados.pessoas.length;
@@ -674,13 +688,39 @@ $('form').addEventListener('submit', async (e) => {
   }
   if (editando) return salvar(Object.assign(body, editando));
   pendente = body;
-  $('pinMostra').innerHTML = [...body.pin].map((d) => `<span>${esc(d)}</span>`).join('');
   $('dlgForm').close();
-  $('dlgConfirma').showModal();
+  mostrarPin(body.pin, 'Guarde seu PIN 🔐');
 });
 
-$('btnConfirma').addEventListener('click', () => salvar(pendente));
-$('dlgConfirma').addEventListener('close', () => { if (pendente) $('dlgForm').showModal(); });
+function mostrarPin(pin, titulo) {
+  $('confirmaTitulo').textContent = titulo;
+  $('pinMostra').innerHTML = [...pin].map((d) => `<span>${esc(d)}</span>`).join('');
+  $('dlgConfirma').showModal();
+}
+
+async function criarPin() {
+  const { id, pin } = pinPendente;
+  $('btnConfirma').disabled = true;
+  try {
+    const { amigo } = await api('novoPin', { id, pin });
+    lembrar(id, pin);
+    $('dlgConfirma').close();
+    modoCriarPin(false);
+    await carregar(amigo);
+  } catch (err) {
+    $('dlgConfirma').close();
+    if (err.status === 409) modoCriarPin(false);
+    $('pinErro').textContent = err.message;
+  } finally {
+    $('btnConfirma').disabled = false;
+  }
+}
+
+$('btnConfirma').addEventListener('click', () => (pinPendente ? criarPin() : salvar(pendente)));
+$('dlgConfirma').addEventListener('close', () => {
+  if (pinPendente) return void (pinPendente = null);
+  if (pendente) $('dlgForm').showModal();
+});
 
 document.querySelectorAll('dialog').forEach((d) => d.insertAdjacentHTML('afterbegin', '<button type="button" class="fechar-x" data-fechar aria-label="Fechar">✕</button>'));
 
@@ -707,7 +747,20 @@ $('btnJaEstou').addEventListener('click', () => {
   $('quemEscolha').hidden = true;
   $('quemEntrar').hidden = false;
 });
+function modoCriarPin(sim) {
+  criandoPin = sim;
+  $('pessoaPinRot').textContent = sim ? 'PIN resetado. Crie um novo (4 números)' : 'Seu PIN';
+  $('pessoaPin').value = '';
+  $('pessoaPin').dispatchEvent(new Event('input'));
+}
+
+$('perfilSel').addEventListener('change', () => {
+  modoCriarPin(!!dados.pessoas.find((p) => p.id === $('perfilSel').value)?.resetado);
+  $('pinErro').textContent = '';
+});
+
 $('btnVoltarEscolha').addEventListener('click', () => {
+  modoCriarPin(false);
   $('quemEntrar').hidden = true;
   $('quemEscolha').hidden = false;
   $('pinErro').textContent = '';
@@ -717,11 +770,22 @@ $('pinForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const pin = $('pessoaPin').value;
   const id = $('perfilSel').value;
+  $('pinErro').textContent = '';
+  if (criandoPin) {
+    const problema = problemaPin(pin);
+    if (problema) return ($('pinErro').textContent = problema);
+    pinPendente = { id, pin };
+    return mostrarPin(pin, 'Guarde seu PIN de novo 🤨');
+  }
   try {
     const { amigo } = await api('entrar', { id, pin });
     lembrar(id, pin);
     await carregar(amigo);
   } catch (err) {
+    if (err.status === 409) {
+      modoCriarPin(true);
+      $('pessoaPin').focus();
+    }
     $('pinErro').textContent = err.message;
   }
 });
@@ -799,6 +863,7 @@ $('btnAdmin').addEventListener('click', () => {
   $('adminLogin').hidden = false;
   $('adminPainel').hidden = true;
   $('testePainel').hidden = true;
+  $('perguntaPainel').hidden = true;
   limparMensagens();
   $('adminLoginErro').textContent = '';
   $('adminPin').value = '';
@@ -870,6 +935,35 @@ $('btnTesteVoltar').addEventListener('click', () => {
   $('testePainel').hidden = true;
   $('adminPainel').hidden = false;
 });
+
+function confirmar(titulo, texto, sim) {
+  $('perguntaTitulo').textContent = titulo;
+  $('perguntaTexto').textContent = texto;
+  $('btnPerguntaSim').textContent = sim;
+  $('adminPainel').hidden = true;
+  $('perguntaPainel').hidden = false;
+  return new Promise((ok) => {
+    const responder = (resposta) => () => {
+      $('btnPerguntaSim').onclick = $('btnPerguntaNao').onclick = null;
+      $('dlgAdmin').removeEventListener('close', fechou);
+      $('perguntaPainel').hidden = true;
+      $('adminPainel').hidden = false;
+      ok(resposta);
+    };
+    const fechou = responder(false);
+    $('btnPerguntaSim').onclick = responder(true);
+    $('btnPerguntaNao').onclick = fechou;
+    $('dlgAdmin').addEventListener('close', fechou);
+  });
+}
+
+$('btnResetar').addEventListener('click', acao('apagarMsg', async () => {
+  const sel = $('apagarSel');
+  const nome = sel.selectedOptions[0]?.text;
+  if (!sel.value || !(await confirmar('Resetar o PIN de ' + nome + '?', 'O PIN atual para de funcionar. Na próxima entrada, a pessoa cria um novo. O sorteio não muda.', 'Resetar'))) return;
+  await admin('resetar', { id: sel.value });
+  return 'PIN de ' + nome + ' resetado. Avise para entrar e criar um novo.';
+}));
 
 $('btnApagar').addEventListener('click', acao('apagarMsg', async () => {
   const sel = $('apagarSel');

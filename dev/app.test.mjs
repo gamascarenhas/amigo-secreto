@@ -284,13 +284,11 @@ test('quem já viu o amigo: só com o PIN, organizador vê quem falta, sorteio n
   const todos = (await call('lista')).body.pessoas;
   const ana = todos.find((p) => p.nome === 'Ana');
   await admin('sortear');
-  db.delete('vistosDesde');
   const antes = new Map(db.get('sorteio'));
 
   let r = await admin('ver');
   assert.equal(r.viram, 0);
   assert.equal(r.faltam.length, todos.length);
-  assert.equal(r.vistosDesde, null);
 
   assert.equal((await call('vi', { id: ana.id, pin: '0000' })).status, 401, 'sem PIN não marca');
   assert.equal((await call('vi', { id: ana.id, pin: PINS.Ana })).status, 200);
@@ -299,7 +297,6 @@ test('quem já viu o amigo: só com o PIN, organizador vê quem falta, sorteio n
   assert.equal(r.viram, 1);
   assert.ok(!r.faltam.includes('Ana'));
   assert.equal(r.faltam.length, todos.length - 1);
-  assert.ok(r.vistosDesde > 0, 'sorteio antigo mostra desde quando conta');
   assert.deepEqual(new Map(db.get('sorteio')), antes, 'sorteio intacto');
   assert.ok(!JSON.stringify(r).includes(ana.id), 'não expõe ids nem pares');
 
@@ -307,8 +304,6 @@ test('quem já viu o amigo: só com o PIN, organizador vê quem falta, sorteio n
   await admin('sortear');
   r = await admin('ver');
   assert.equal(r.viram, 0, 'sorteio novo zera');
-  await call('vi', { id: ana.id, pin: PINS.Ana });
-  assert.equal((await admin('ver')).vistosDesde, null, 'sorteio novo conta desde o início');
   await admin('desfazer');
   r = await admin('ver');
   assert.equal(r.sorteados, 0);

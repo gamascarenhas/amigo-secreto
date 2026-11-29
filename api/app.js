@@ -146,14 +146,13 @@ async function pessoasParaSorteio() {
 }
 
 async function resumoSorteio() {
-  const [lista, ids, vistos, desde] = await Promise.all([pessoas(), redis('HKEYS', 'sorteio'), redis('SMEMBERS', 'vistos'), redis('GET', 'vistosDesde')]);
+  const [lista, ids, vistos] = await Promise.all([pessoas(), redis('HKEYS', 'sorteio'), redis('SMEMBERS', 'vistos')]);
   const viu = new Set(vistos || []);
   const noSorteio = lista.filter((x) => (ids || []).includes(x.id));
   return {
     sorteados: (ids || []).length,
     viram: noSorteio.filter((x) => viu.has(x.id)).length,
     faltam: noSorteio.filter((x) => !viu.has(x.id)).map((x) => x.nome).sort((x, y) => x.localeCompare(y, 'pt-BR')),
-    vistosDesde: desde && desde !== '0' ? Number(desde) : null,
   };
 }
 
@@ -186,10 +185,7 @@ const acoes = {
     const [lista, cifrado] = await Promise.all([pessoas(), redis('HGET', 'sorteio', String(b.id))]);
     const p = lista.find((x) => x.id === b.id);
     await conferePin(pinConfere(p, b.pin));
-    if (cifrado) {
-      await redis('SADD', 'vistos', p.id);
-      await redis('SET', 'vistosDesde', String(Date.now()), 'NX');
-    }
+    if (cifrado) await redis('SADD', 'vistos', p.id);
     return { ok: true };
   },
 
@@ -239,7 +235,6 @@ const acoes = {
     } else if (b.op === 'sortear') {
       await gravarSorteio((await pessoasParaSorteio()).map((x) => x.id));
       await redis('DEL', 'vistos');
-      await redis('SET', 'vistosDesde', '0');
     } else if (b.op === 'teste') {
       const lista = await pessoasParaSorteio();
       const nome = Object.fromEntries(lista.map((x) => [x.id, x.nome]));
@@ -248,7 +243,7 @@ const acoes = {
         .sort((x, y) => x.de.localeCompare(y.de, 'pt-BR'));
       return { ok: true, teste, ...(await resumoSorteio()) };
     } else if (b.op === 'desfazer') {
-      await redis('DEL', 'sorteio', 'vistos', 'vistosDesde');
+      await redis('DEL', 'sorteio', 'vistos');
     } else if (b.op === 'resetar') {
       const p = (await pessoas()).find((x) => x.id === b.id);
       if (!p) throw new HttpErr(404, 'Pessoa não encontrada.');
@@ -256,7 +251,7 @@ const acoes = {
       await redis('HSET', 'pessoas', p.id, JSON.stringify({ ...semPin(p), sessao: (p.sessao || 0) + 1 }));
     } else if (b.op === 'apagar') {
       await redis('HDEL', 'pessoas', String(b.id));
-      await redis('DEL', 'sorteio', 'vistos', 'vistosDesde');
+      await redis('DEL', 'sorteio', 'vistos');
     } else if (b.op !== 'ver') {
       throw new HttpErr(400, 'Operação inválida.');
     }

@@ -44,7 +44,8 @@
   .botoes.lado button { flex: 1 1 0; padding-inline: 12px; white-space: nowrap; }
   .pilula { font-size: 1.15rem; padding: 16px 30px; }
   input, select, textarea { font: inherit; width: 100%; padding: 12px 14px; border: 2px solid transparent; border-radius: 12px; background: var(--campo); color: var(--ink); }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); background-color: #fff; }
+  select { appearance: none; -webkit-appearance: none; padding-right: 44px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 18px center; background-size: 12px 8px; }
   .check { display: flex; align-items: center; gap: 8px; font-weight: 500; margin: 8px 0 0; cursor: pointer; }
   .check input { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; padding: 0; margin: 0; flex: none; display: grid; place-content: center; border: 2px solid var(--ink); border-radius: 6px; background: #fff; cursor: pointer; }
   .check input:checked { background: var(--ink); }
@@ -55,11 +56,10 @@
   .prefixo input { padding-left: 46px; }
   textarea { min-height: 90px; resize: vertical; }
 
-  @supports (appearance: base-select) {
+  @supports (appearance: base-select) and selector(::picker-icon) {
     select, ::picker(select) { appearance: base-select; }
     select { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: 600; }
-    select::picker-icon { content: ''; width: 8px; height: 8px; border-right: 2px solid; border-bottom: 2px solid; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
-    select:open::picker-icon { transform: translateY(2px) rotate(-135deg); }
+    select::picker-icon { display: none; }
     ::picker(select) { border: 0; border-radius: 16px; padding: 8px; margin-block: 6px; width: anchor-size(width); background: #fff; box-shadow: 0 12px 32px rgba(0, 0, 0, .18); max-height: 260px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #cfcfcf transparent; }
     select:open::picker(select) { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; }
     option { justify-content: center; padding: 8px 4px; border-radius: 999px; background: var(--chip); font-weight: 600; cursor: pointer; }
@@ -379,7 +379,7 @@
     <hr>
     <h3>Participantes</h3>
     <select id="apagarSel" aria-label="Participante"></select>
-    <div class="botoes">
+    <div class="botoes lado">
       <button type="button" class="sec" id="btnResetar">Resetar PIN</button>
       <button type="button" class="sec" id="btnApagar">Remover</button>
     </div>
@@ -403,7 +403,6 @@
         <ul class="pares" id="vistosFaltam"></ul>
       </div>
     </div>
-    <p class="muted peq msg" id="vistosDesde"></p>
     <div class="botoes"><button type="button" class="sec" id="btnVistosVoltar">Voltar</button></div>
   </div>
   <div id="testePainel" hidden>
@@ -876,7 +875,6 @@ async function admin(op, extra = {}) {
   $('vistosConta').textContent = r.faltam.length ? `${r.viram} de ${r.viram + r.faltam.length} já viram quem tiraram.` : '✅ Todo mundo já viu quem tirou.';
   $('vistosFaltamBloco').hidden = !r.faltam.length;
   $('vistosFaltam').innerHTML = r.faltam.map((n) => `<li>${esc(n)}</li>`).join('');
-  $('vistosDesde').textContent = r.vistosDesde ? `Contando desde ${new Date(r.vistosDesde).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}.` : '';
   $('sorteioStatus').textContent = !r.sorteados ? 'O sorteio ainda não foi feito.'
     : r.sorteados === total ? `✅ Sorteio feito com ${r.sorteados} pessoas.`
     : `⚠️ Sorteio feito com ${r.sorteados} pessoas, mas a lista tem ${total}. Desfaça e sorteie de novo.`;

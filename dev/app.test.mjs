@@ -249,7 +249,9 @@ test('resetar PIN: mantém dados e sorteio, só a pessoa cria um novo, uma únic
   assert.deepEqual(new Map(db.get('sorteio')), antes, 'sorteio intacto');
   const depois = (await call('lista')).body.pessoas;
   assert.deepEqual(depois.filter((p) => p.resetado).map((p) => p.id), [bia.id], 'só a Bia aparece como resetada');
-  assert.deepEqual(depois.map(({ resetado, ...p }) => p), pessoasAntes, 'dados intactos');
+  assert.deepEqual(depois.map(({ resetado, sessao, ...p }) => p), pessoasAntes.map(({ sessao, ...p }) => p), 'dados intactos');
+  assert.equal(depois.find((p) => p.id === bia.id).sessao, (bia.sessao || 0) + 1, 'sessão nova desconecta os aparelhos');
+  assert.ok(depois.filter((p) => p.id !== bia.id).every((p) => !p.sessao), 'os outros continuam conectados');
   assert.ok(depois.every((p) => !('pinHash' in p)));
   assert.equal((await call('entrar', { id: bia.id, pin: PINS.Bia })).status, 409, 'PIN antigo para de valer');
   assert.equal((await call('salvar', { id: bia.id, pin: PINS.Bia, nome: 'Bia', sapato: '36' })).status, 401);
@@ -259,6 +261,7 @@ test('resetar PIN: mantém dados e sorteio, só a pessoa cria um novo, uma únic
   const r = await call('novoPin', { id: bia.id, pin: '4827' });
   assert.equal(r.status, 200);
   assert.equal(r.body.amigo, amigoAntes, 'continua com o mesmo amigo');
+  assert.equal(r.body.pessoa.sessao, (bia.sessao || 0) + 1, 'aparelho novo guarda a sessão nova');
   assert.equal((await call('novoPin', { id: bia.id, pin: '1357' })).status, 409, 'ninguém troca de novo');
   assert.ok(!(await call('lista')).body.pessoas.some((p) => p.resetado), 'depois de criar, some o aviso');
   assert.equal((await call('entrar', { id: bia.id, pin: '4827' })).body.amigo, amigoAntes);

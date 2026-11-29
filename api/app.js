@@ -228,7 +228,7 @@ const acoes = {
       const p = (await pessoas()).find((x) => x.id === b.id);
       if (!p) throw new HttpErr(404, 'Pessoa não encontrada.');
       await redis('SET', 'reset:' + p.id, '1');
-      await redis('HSET', 'pessoas', p.id, JSON.stringify(semPin(p)));
+      await redis('HSET', 'pessoas', p.id, JSON.stringify({ ...semPin(p), sessao: (p.sessao || 0) + 1 }));
     } else if (b.op === 'apagar') {
       await redis('HDEL', 'pessoas', String(b.id));
       await redis('DEL', 'sorteio');

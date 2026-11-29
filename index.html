@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="theme-color" content="#D0161E">
 <title>Amigo Secreto da Família</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,6 +23,7 @@
   @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #cfcfcf transparent; } }
 
   body { margin: 0; font: 500 16px/1.5 "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  body::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 100vh; background: var(--red); }
   main { max-width: 960px; margin: 0 auto; padding: 0 24px 64px; }
   h2 { margin: 0 0 8px; font-size: 1.5rem; font-weight: 900; letter-spacing: -.02em; }
   h3 { margin: 0 0 8px; font-size: 1.15rem; font-weight: 800; }
@@ -408,7 +410,7 @@ const CAMPOS_TAMANHO = ['camisa', 'calcaNum', 'calcaLetra', 'sapato'];
 const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify({ v, ate: Date.now() + DOIS_MESES })); } catch {} };
 const ler = (k) => { try { const o = JSON.parse(localStorage.getItem(k)); if (o?.ate > Date.now()) return o.v; localStorage.removeItem(k); } catch {} return null; };
 const esquecer = (k) => { try { localStorage.removeItem(k); } catch {} };
-const lembrar = (id, pin) => guardar('eu', { id, pin });
+const lembrar = (p, pin) => guardar('eu', { id: p.id, pin, sessao: p.sessao || 0 });
 
 let token = ler('familia') || '';
 let dados = { pessoas: [], evento: null, sorteioFeito: false };
@@ -531,7 +533,7 @@ async function carregar(amigo) {
   dados = await api('lista');
   const eu = ler('eu');
   euPessoa = eu && dados.pessoas.find((p) => p.id === eu.id);
-  if (!euPessoa) return mostrarQuem();
+  if (!euPessoa || (eu.sessao || 0) !== (euPessoa.sessao || 0)) return mostrarQuem();
   amigoPromessa = amigo !== undefined || !dados.sorteioFeito ? Promise.resolve(amigo ?? null) : api('entrar', eu).then((r) => r.amigo);
   amigoPromessa.catch(() => {});
   tela('app');
@@ -661,7 +663,7 @@ function abrirForm(p, pin) {
 async function salvar(body) {
   $('btnConfirma').disabled = true;
   try {
-    lembrar((await api('salvar', body)).pessoa.id, body.pin);
+    lembrar((await api('salvar', body)).pessoa, body.pin);
     pendente = null;
     $('dlgConfirma').close();
     $('dlgForm').close();
@@ -702,8 +704,8 @@ async function criarPin() {
   const { id, pin } = pinPendente;
   $('btnConfirma').disabled = true;
   try {
-    const { amigo } = await api('novoPin', { id, pin });
-    lembrar(id, pin);
+    const { pessoa, amigo } = await api('novoPin', { id, pin });
+    lembrar(pessoa, pin);
     $('dlgConfirma').close();
     modoCriarPin(false);
     await carregar(amigo);
@@ -778,8 +780,8 @@ $('pinForm').addEventListener('submit', async (e) => {
     return mostrarPin(pin, 'Guarde seu PIN de novo 🤨');
   }
   try {
-    const { amigo } = await api('entrar', { id, pin });
-    lembrar(id, pin);
+    const { pessoa, amigo } = await api('entrar', { id, pin });
+    lembrar(pessoa, pin);
     await carregar(amigo);
   } catch (err) {
     if (err.status === 409) {
